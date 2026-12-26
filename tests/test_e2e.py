@@ -468,3 +468,18 @@ Identical content line 3."""
         # Cleanup
         os.unlink(original_path)
         os.unlink(modified_path)
+
+
+def test_saving_in_the_app_keeps_paragraphs(page, base_url, tmp_path):
+    old, new = tmp_path / "old.txt", tmp_path / "new.txt"
+    old.write_text("One. Two.\n\nThree. Four.\n")
+    new.write_text("One. Two!\n\nThree. Five.\n")
+    page.goto(base_url)
+    inputs = page.locator('input[type="file"]')
+    inputs.nth(0).set_input_files(str(old))
+    inputs.nth(1).set_input_files(str(new))
+    page.get_by_role("button", name="Compare").click()
+    page.locator(".copy-to-modified").first.click()
+    with page.expect_response("**/save") as saved:
+        page.get_by_role("button", name="Save").click()
+    assert saved.value.json()["modified_text"] == "One. Two.\n\nThree. Five.\n"

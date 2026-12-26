@@ -12,23 +12,24 @@ import './viewer.css';
  * @param {HTMLElement} container - Element to mount the viewer into (e.g. modal body).
  * @param {object} options - Configuration and callbacks.
  * @param {Array} options.blocks - Block list from DiffService.generate_diff (see CONTRACT.md).
- * @param {string} [options.originalText] - Optional full original text for display/fallback.
- * @param {string} [options.modifiedText] - Optional full modified text for display/fallback.
- * @param {{ left?: string, right?: string }} [options.labels] - Column labels, e.g. { left: 'Original', right: 'Rewritten' }.
- * @param {'off'|'sentence'|'word'} [options.highlightLevel='off'] - Highlight level.
- * @param {(result: { blocks: Array }) => void} options.onSave - Called when user clicks Save. Result.blocks can be passed to DiffService.reconstruct_from_blocks(blocks, 'modified').
+ * @param {{ left?: string, right?: string, save?: string, cancel?: string }} [options.labels] - Column and button words.
+ * @param {'off'|'word'} [options.highlightLevel='word'] - Start with changed words shown or not.
+ * @param {'light'|'dark'} [options.theme='light']
+ * @param {Object<string, { label?: string, color?: string }>} [options.marks] - How to show <mark class="..."> tags, by class.
+ * @param {number} [options.context=1] - Unchanged paragraphs to show around each change. The rest is folded.
+ * @param {(result: { blocks: Array, text: string }) => void} options.onSave - Called when the user clicks Save. `text` is the exact final text.
  * @param {() => void} options.onCancel - Called when user clicks Cancel.
- * @param {{ getBlocks?: () => Array }} [options.getStateRef] - If provided, the viewer will set getStateRef.getBlocks = () => current blocks (same shape as onSave). Host can call getStateRef.getBlocks() when applying (e.g. host "Apply" button) to get current state including user copy/undo edits.
+ * @param {{ getBlocks?: () => Array, getText?: () => string }} [options.getStateRef] - If provided, the viewer will set getStateRef.getBlocks = () => current blocks (same shape as onSave). Host can call getStateRef.getBlocks() when applying (e.g. host "Apply" button) to get current state including user copy/undo edits.
  * @returns {{ unmount: () => void }} - Call unmount() when closing the viewer (e.g. when closing the modal).
  */
 export function mount(container, options) {
   const app = createApp(ViewerApp, {
     initialBlocks: options.blocks || [],
-    originalText: options.originalText,
-    modifiedText: options.modifiedText,
-    leftLabel: options.labels?.left ?? 'Original',
-    rightLabel: options.labels?.right ?? 'Modified',
-    highlightLevel: options.highlightLevel ?? 'off',
+    labels: { left: 'Original', right: 'Modified', save: 'Save', cancel: 'Cancel', ...options.labels },
+    highlightLevel: options.highlightLevel ?? 'word',
+    theme: options.theme ?? 'light',
+    marks: options.marks ?? {},
+    context: options.context ?? 1,
     onSave: options.onSave,
     onCancel: options.onCancel,
     getStateRef: options.getStateRef ?? null,
@@ -41,5 +42,4 @@ export function mount(container, options) {
   };
 }
 
-// For script-tag usage: window.DiffTool = { mount }
-export default { mount };
+// For script-tag usage: window.DiffTool = { mount } (named export)

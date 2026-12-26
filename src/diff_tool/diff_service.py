@@ -1,6 +1,7 @@
 import re
+from collections import Counter
 from difflib import SequenceMatcher
-from typing import List, Dict
+from typing import Dict, List, Optional, Tuple
 
 
 class DiffService:
@@ -71,56 +72,151 @@ class DiffService:
         return word_diffs
 
     @staticmethod
-    def generate_diff(original: str, modified: str) -> List[Dict]:
-        original_sentences = DiffService.split_into_sentences(original)
-        modified_sentences = DiffService.split_into_sentences(modified)
+    def _split_paragraphs(text: str) -> List[Tuple[str, str]]:
+        """(body, line breaks after it) pairs. Joining every pair gives back the exact text."""
+        pieces = re.split(r'((?:[ \t\r]*\n)+)', text)
+        pairs = [(pieces[i], pieces[i + 1] if i + 1 < len(pieces) else '') for i in range(0, len(pieces), 2)]
+        return [p for p in pairs if p[0] or p[1]]
 
-        matcher = SequenceMatcher(None, original_sentences, modified_sentences)
-        opcodes = matcher.get_opcodes()
+    @staticmethod
+    def _split_tokens(body: str) -> List[str]:
+        """Sentences and the spaces between them. Joining them gives back the exact text.
 
-        blocks = []
-        original_idx = 0
-        modified_idx = 0
+        A full stop inside a tag, such as a comment in <mark data-comment="...">, does not end a sentence.
+        """
+        tokens, start = [], 0
+        for m in re.finditer(r'<[^<>]*>|[.!?;…]+["\'”’)\]*_]*(?:</mark>)?(\s+)', body):
+            if m.group(1) is None:
+                continue
+            tokens += [body[start:m.start(1)], m.group(1)]
+            start = m.end()
+        if start < len(body):
+            tokens.append(body[start:])
+        return tokens
 
-        for tag, i1, i2, j1, j2 in opcodes:
-            orig_sentences = original_sentences[i1:i2]
-            mod_sentences = modified_sentences[j1:j2]
+    @staticmethod
+    def _pair_paragraphs(old: List[str], new: List[str]) -> List[Tuple[Optional[int], Optional[int]]]:
+        """Match each old paragraph with the new one it became. None marks one that was added or removed."""
+        n, m = len(old), len(new)
+        if n * m > 40000:
+            both = min(n, m)
+            return ([(i, i) for i in range(both)] + [(i, None) for i in range(both, n)]
+                    + [(None, j) for j in range(both, m)])
+        bags = [[Counter(re.findall(r'\w+', re.sub(r'<[^<>]*>', '', t).lower())) for t in side] for side in (old, new)]
 
-            orig_text = ' '.join(orig_sentences)
-            mod_text = ' '.join(mod_sentences)
+        def score(i: int, j: int) -> float:
+            a, b = bags[0][i], bags[1][j]
+            total = sum(a.values()) + sum(b.values())
+            alike = 2 * sum((a & b).values()) / total if total else float(old[i] == new[j])
+            return alike if alike >= 0.3 or n == m == 1 else -1.0
 
-            word_diffs = DiffService.get_word_diff(orig_text, mod_text) if (tag in ['replace', 'changed'] and orig_text and mod_text) else []
-
-            block = {
-                "type": tag,
-                "original_sentences": orig_sentences,
-                "modified_sentences": mod_sentences,
-                "original_start": i1,
-                "modified_start": j1,
-                "word_diffs": word_diffs
-            }
-
-            if tag == 'replace':
-                block["type"] = 'changed'
-            elif tag == 'delete':
-                block["type"] = 'removed'
-            elif tag == 'insert':
-                block["type"] = 'added'
+        best = [[0.0] * (m + 1) for _ in range(n + 1)]
+        step = [[''] * (m + 1) for _ in range(n + 1)]
+        for i in range(n - 1, -1, -1):
+            for j in range(m - 1, -1, -1):
+                alike = score(i, j)
+                options = [(best[i + 1][j], 'old'), (best[i][j + 1], 'new')]
+                if alike >= 0:
+                    options.append((best[i + 1][j + 1] + alike + 1e-6, 'pair'))
+                best[i][j], step[i][j] = max(options)
+        pairs: List[Tuple[Optional[int], Optional[int]]] = []
+        i = j = 0
+        while i < n and j < m:
+            if step[i][j] == 'pair':
+                pairs.append((i, j))
+                i, j = i + 1, j + 1
+            elif step[i][j] == 'old':
+                pairs.append((i, None))
+                i += 1
             else:
-                block["type"] = 'unchanged'
+                pairs.append((None, j))
+                j += 1
+        if not any(None not in pair for pair in pairs):  # nothing alike, so show old and new in order
+            pairs, i, j = [(k, k) for k in range(min(n, m))], min(n, m), min(n, m)
+        return pairs + [(k, None) for k in range(i, n)] + [(None, k) for k in range(j, m)]
 
-            blocks.append(block)
-            original_idx = i2
-            modified_idx = j2
+    @staticmethod
+    def _sentence_hunks(old: str, new: str) -> List[List[str]]:
+        """[old piece, new piece] lists for one paragraph. Changes with only a space between them are joined."""
+        a, b = DiffService._split_tokens(old), DiffService._split_tokens(new)
+        hunks: List[List[str]] = []
+        for tag, i1, i2, j1, j2 in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+            piece = [''.join(a[i1:i2]), ''.join(b[j1:j2])]
+            if tag == 'equal' and hunks and not piece[0].strip():
+                hunks[-1] = [hunks[-1][0] + piece[0], hunks[-1][1] + piece[1]]
+            elif tag != 'equal' and hunks and hunks[-1][0] != hunks[-1][1]:
+                hunks[-1] = [hunks[-1][0] + piece[0], hunks[-1][1] + piece[1]]
+            else:
+                hunks.append(piece)
+        return hunks
 
+    @staticmethod
+    def _rows(original: str, modified: str) -> List[List[List[str]]]:
+        """One row per paragraph, each a list of [old piece, new piece]."""
+        old, new = DiffService._split_paragraphs(original), DiffService._split_paragraphs(modified)
+        pairs: List[Tuple[Optional[int], Optional[int]]] = []
+        matcher = SequenceMatcher(None, [p[0] for p in old], [p[0] for p in new], autojunk=False)
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag == 'equal':
+                pairs += zip(range(i1, i2), range(j1, j2))
+            else:
+                pairs += [(None if i is None else i + i1, None if j is None else j + j1) for i, j in
+                          DiffService._pair_paragraphs([p[0] for p in old[i1:i2]], [p[0] for p in new[j1:j2]])]
+
+        rows: List[List[List[str]]] = []
+        carry = ['', '']  # a paragraph break that belongs with the paragraph added or removed after it
+        for at, (i, j) in enumerate(pairs):
+            (old_body, old_gap), (new_body, new_gap) = old[i] if i is not None else ('', ''), new[j] if j is not None else ('', '')
+            if i is None or j is None:
+                rows.append([[carry[0] + old_body + old_gap, carry[1] + new_body + new_gap]])
+                carry = ['', '']
+                continue
+            row = DiffService._sentence_hunks(old_body, new_body)
+            if carry != ['', '']:
+                row.insert(0, carry)
+                carry = ['', '']
+            if old_gap == new_gap:
+                if row and row[-1][0] == row[-1][1]:
+                    row[-1] = [row[-1][0] + old_gap, row[-1][1] + new_gap]
+                else:
+                    row.append([old_gap, new_gap])
+            elif at + 1 < len(pairs) and None in pairs[at + 1]:
+                carry = [old_gap, new_gap]
+            else:
+                row.append([old_gap, new_gap])
+            rows.append([h for h in row if h != ['', '']])
+        return [r for r in rows if r]
+
+    @staticmethod
+    def generate_diff(original: str, modified: str) -> List[Dict]:
+        """Blocks in reading order. Joining every `original_text` or `modified_text` gives the exact input back."""
+        blocks = []
+        original_at = modified_at = 0
+        for row_number, row in enumerate(DiffService._rows(original, modified)):
+            for old, new in row:
+                old_sentences = DiffService.split_into_sentences(old)
+                new_sentences = DiffService.split_into_sentences(new)
+                kind = ('unchanged' if old == new else 'added' if not old.strip() and new.strip()
+                        else 'removed' if old.strip() and not new.strip() else 'changed')
+                blocks.append({
+                    "type": kind,
+                    "row": row_number,
+                    "original_text": old,
+                    "modified_text": new,
+                    "original_sentences": old_sentences,
+                    "modified_sentences": new_sentences,
+                    "original_start": original_at,
+                    "modified_start": modified_at,
+                    "word_diffs": DiffService.get_word_diff(old, new) if kind == 'changed' else [],
+                })
+                original_at += len(old_sentences)
+                modified_at += len(new_sentences)
         return blocks
 
     @staticmethod
     def reconstruct_from_blocks(blocks: List[Dict], side: str = 'modified') -> str:
-        sentences = []
-        for block in blocks:
-            if side == 'original':
-                sentences.extend(block['original_sentences'])
-            else:
-                sentences.extend(block['modified_sentences'])
-        return '\n\n'.join(sentences)
+        """Rebuild one side. Blocks that carry their exact text keep every paragraph as it was."""
+        side = 'original' if side == 'original' else 'modified'
+        if all(block.get(f'{side}_text') is not None for block in blocks):
+            return ''.join(block[f'{side}_text'] for block in blocks)
+        return '\n\n'.join(sentence for block in blocks for sentence in block[f'{side}_sentences'])
