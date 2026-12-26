@@ -4175,10 +4175,12 @@ const Tn = (e) => e.trim() ? [e.trim()] : [], Hl = {
       });
     },
     startEdit(e) {
-      var t, n, s;
-      ((t = this.firstClick) == null ? void 0 : t.depth) === this.undoStack.length && (this.restore(this.undoStack.pop()), this.redoStack = this.firstClick.redo), this.firstClick = null, (s = (n = window.getSelection) == null ? void 0 : n.call(window)) == null || s.removeAllRanges(), this.editText = e.ats.map((i) => this.now[i]).join(""), this.editing = e.id, this.$nextTick(() => {
-        var i;
-        this.fit(), (i = this.editorBox()) == null || i.focus();
+      var i, r, o;
+      ((i = this.firstClick) == null ? void 0 : i.depth) === this.undoStack.length && (this.restore(this.undoStack.pop()), this.redoStack = this.firstClick.redo), this.firstClick = null, (o = (r = window.getSelection) == null ? void 0 : r.call(window)) == null || o.removeAllRanges();
+      const [, t, n, s] = e.ats.map((l) => this.now[l]).join("").match(/^(\s*)([^]*?)(\s*)$/);
+      this.editText = n, this.around = [t, s], this.editing = e.id, this.$nextTick(() => {
+        var l;
+        this.fit(), (l = this.editorBox()) == null || l.focus();
       });
     },
     editorBox() {
@@ -4193,9 +4195,9 @@ const Tn = (e) => e.trim() ? [e.trim()] : [], Hl = {
       this.editing = null;
       const t = e.ats.map((A) => this.now[A]), n = t.join(""), s = n.includes(`\r
 `);
-      let i = this.editText.replace(/\r\n?/g, `
-`);
-      if (i === n.replace(/\r\n?/g, `
+      let i = this.editText.trim() ? this.around[0] + this.editText + this.around[1] : "";
+      if (i = i.replace(/\r\n?/g, `
+`), i === n.replace(/\r\n?/g, `
 `)) return;
       s && (i = i.replace(/\n/g, `\r
 `));

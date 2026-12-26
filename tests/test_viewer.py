@@ -112,6 +112,13 @@ def test_an_edit_over_several_pieces_is_one_change(viewer):
     assert text(viewer) == NEW
 
 
+def test_typing_over_a_paragraph_keeps_the_blank_line_after_it(viewer):
+    edit(viewer, "Mara ran.", lambda t: "All new.")
+    assert text(viewer) == NEW.replace("Mara ran. She slipped and fell! Nobody came.", "All new.")
+    edit(viewer, "All new.", lambda t: "")
+    assert text(viewer) == NEW.split("\n\n", 1)[1]
+
+
 def test_windows_line_endings_stay(page):
     old, new = "One.\r\n\r\nTwo. Three.\r\n", "One.\r\n\r\nTwo. Four.\r\n"
     page.set_content('<div id="v"></div>')

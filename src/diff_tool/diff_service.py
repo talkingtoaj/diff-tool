@@ -227,22 +227,29 @@ class DiffService:
         two_sided = {number for number, old, new in blocks if old.strip() and new.strip()}
 
         def moved() -> List[List]:
-            """[old sentences only, new sentences only] of each block."""
-            sides = [[{t for t in DiffService._split_tokens(text.strip()) if t.strip()} for text in block[1:]]
+            """[old sentences only, new sentences only] of each block, whatever marks they are in."""
+            def plain(text: str) -> str:
+                return re.sub(r'</?mark\b[^>]*>', '', text).strip()
+
+            sides = [[{plain(t) for t in DiffService._split_tokens(text.strip()) if plain(t)} for text in block[1:]]
                      if block[1] != block[2] else [set(), set()] for block in blocks]
             return [[old - new, new - old] for old, new in sides]
 
         lost_and_new, x = moved(), 0
         while x < len(blocks):
-            last = x
+            last, near = x, True
             for y in range(x + 1, len(blocks)):
                 row_x, row_y = blocks[x][0], blocks[y][0]
-                if row_x < blocks[y - 1][0] < row_y and blocks[y - 1][0] in two_sided:
-                    break
+                between = blocks[y - 1][0]
+                if row_x < between < row_y and between in two_sided:
+                    near = False  # past a paragraph that was kept, only a long sentence is surely the same one
+                    if all(b[1] == b[2] for b in blocks if b[0] == between):
+                        break
                 if row_x != row_y and not {row_x, row_y} & two_sided:
                     continue
                 (lost, new), (lost_y, new_y) = lost_and_new[x], lost_and_new[y]
-                if lost & new_y or new & lost_y:
+                shared = lost & new_y | new & lost_y
+                if shared and (near or any(len(s.split()) >= 4 for s in shared)):
                     last = y
             if last > x:
                 join(x, last)

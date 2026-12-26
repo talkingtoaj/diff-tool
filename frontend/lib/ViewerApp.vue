@@ -245,7 +245,10 @@ export default {
       }
       this.firstClick = null;
       window.getSelection?.()?.removeAllRanges();
-      this.editText = row.ats.map((at) => this.now[at]).join('');
+      // The blank lines around the paragraph stay out of the box, so typing over everything can't lose them.
+      const [, lead, words, trail] = row.ats.map((at) => this.now[at]).join('').match(/^(\s*)([^]*?)(\s*)$/);
+      this.editText = words;
+      this.around = [lead, trail];
       this.editing = row.id;
       this.$nextTick(() => {
         this.fit();
@@ -267,7 +270,8 @@ export default {
       const pieces = row.ats.map((at) => this.now[at]);
       const before = pieces.join('');
       const crlf = before.includes('\r\n'); // a text box turns these into plain line breaks
-      let text = this.editText.replace(/\r\n?/g, '\n');
+      let text = this.editText.trim() ? this.around[0] + this.editText + this.around[1] : '';
+      text = text.replace(/\r\n?/g, '\n');
       if (text === before.replace(/\r\n?/g, '\n')) return;
       if (crlf) text = text.replace(/\n/g, '\r\n');
       // The edit goes to the pieces it touched, joined into one change, so the rest can still be put back alone.
