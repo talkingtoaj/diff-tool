@@ -194,8 +194,8 @@ class DiffService:
     def _link(rows: List[List[List[str]]]) -> List[List[List[str]]]:
         """Join pieces that make no sense undone alone, so any mix of old and new pieces is clean.
 
-        That is a sentence that moved to the paragraph next to it (a split or a join), or two pieces that would
-        run into each other once the ones between them are gone.
+        That is the two ends of a <mark>, a sentence that moved to the paragraph next to it (a split or a join),
+        or two pieces that would run into each other once the ones between them are gone.
         """
         blocks = [[number, old, new] for number, row in enumerate(rows) for old, new in row]
 
@@ -206,6 +206,23 @@ class DiffService:
             for block in blocks:
                 if top <= block[0] <= bottom:
                     block[0] = top
+
+        def torn_mark() -> Optional[Tuple[int, int]]:
+            """A mark that starts in one block and ends in another, where only one of the two could be undone."""
+            for side in (1, 2):
+                opened = None
+                for at, block in enumerate(blocks):
+                    for tag in re.findall(r'<mark\b[^>]*>|</mark>', block[side]):
+                        if tag != '</mark>':
+                            opened = at
+                        elif opened is not None:
+                            if opened < at and any(blocks[k][1] != blocks[k][2] for k in (opened, at)):
+                                return opened, at
+                            opened = None
+            return None
+
+        while torn := torn_mark():
+            join(*torn)
 
         two_sided = {number for number, old, new in blocks if old.strip() and new.strip()}
 

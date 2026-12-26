@@ -81,6 +81,17 @@ def test_a_split_or_join_is_one_change(old, new):
     assert sum(b["type"] != "unchanged" for b in DiffService.generate_diff(old, new)) == 1
 
 
+def test_no_mix_tears_a_mark():
+    old = '<mark class="editor-note" data-comment="c">One a. Two b. Three c.</mark> The end was near. It came.\n'
+    new = "One x. Two b. Three z. The end was near. It went.\n"
+    blocks = DiffService.generate_diff(old, new)
+    changed = [i for i, b in enumerate(blocks) if b["type"] != "unchanged"]
+    assert len(changed) == 2
+    for i in changed:
+        mixed = undo(blocks, {i})
+        assert mixed.count("<mark") == mixed.count("</mark>")
+
+
 def test_paragraphs_added_at_the_end_come_off_one_by_one():
     blocks = DiffService.generate_diff("A one.", "A one.\n\nB two.\n\nC three.")
     assert undo(blocks, {1}) == "A one.\n\nC three."
