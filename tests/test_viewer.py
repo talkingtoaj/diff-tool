@@ -73,8 +73,53 @@ def test_editing_a_paragraph_keeps_the_other_changes_apart(viewer):
     viewer.keyboard.type("Then ")
     viewer.get_by_text("Original", exact=True).click()
     assert text(viewer) == "Then " + NEW
-    viewer.locator(".is-toggle").first.click()
+    expect(viewer.locator(".is-toggle").first).to_have_text("Then Mara ran. ")
+    viewer.locator(".is-toggle").nth(1).click()
     assert text(viewer) == "Then " + NEW.replace("She slipped and fell!", "She fell!")
+
+
+def edit(viewer, words, change):
+    """Double-click these words, change the paragraph, and leave the box."""
+    viewer.locator(".diff-tool-viewer__side--new").get_by_text(words).first.dblclick()
+    box = viewer.locator("textarea")
+    now = box.input_value()
+    box.fill(change(now))
+    viewer.get_by_text("Original", exact=True).click()
+    return now
+
+
+def test_double_click_on_a_change_edits_it_as_it_is(viewer):
+    now = edit(viewer, "slipped", lambda t: t)
+    assert "She slipped and fell!" in now
+    assert text(viewer) == NEW
+    expect(viewer.get_by_role("button", name="Undo")).to_be_disabled()
+
+
+def test_put_everything_back_takes_typing_back_too(viewer):
+    edit(viewer, "The end.", lambda t: t.replace("The end.", "The very end."))
+    assert text(viewer) == NEW.replace("The end.", "The very end.")
+    viewer.get_by_role("button", name="Put everything back").click()
+    assert text(viewer) == OLD
+
+
+def test_an_edit_over_several_pieces_is_one_change(viewer):
+    edit(viewer, "Mara ran.", lambda t: t.replace("Mara ran.", "Mara fled.").replace("Nobody came.", "Nobody came. Ever."))
+    assert text(viewer) == NEW.replace("Mara ran.", "Mara fled.").replace("Nobody came.", "Nobody came. Ever.")
+    viewer.locator(".is-toggle").first.click()
+    assert text(viewer) == NEW.replace("She slipped and fell!", "She fell!")
+    viewer.keyboard.press("Control+z")
+    viewer.keyboard.press("Control+z")
+    assert text(viewer) == NEW
+
+
+def test_windows_line_endings_stay(page):
+    old, new = "One.\r\n\r\nTwo. Three.\r\n", "One.\r\n\r\nTwo. Four.\r\n"
+    page.set_content('<div id="v"></div>')
+    page.add_script_tag(path=str(DIST / "diff-tool-viewer.umd.cjs"))
+    page.evaluate("b => { window.state = {}; DiffTool.mount(document.getElementById('v'), { blocks: b, getStateRef: state, onSave() {}, onCancel() {} }) }",
+                  DiffService.generate_diff(old, new))
+    edit(page, "Two.", lambda t: t.replace("Two.", "Too."))
+    assert text(page) == new.replace("Two.", "Too.")
 
 
 def test_next_goes_round(viewer):

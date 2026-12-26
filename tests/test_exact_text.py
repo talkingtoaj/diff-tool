@@ -40,6 +40,53 @@ def test_random_edits_come_back_exactly():
         test_both_sides_come_back_exactly("".join(old), "".join(new))
 
 
+def words_glued(old, new, mixed):
+    """Words in the mix that neither text has, so two pieces ran into each other."""
+    return set(mixed.split()) - set(old.split()) - set(new.split())
+
+
+def test_no_mix_runs_pieces_together():
+    rng = random.Random(3)
+    for _ in range(1500):
+        count = iter(range(100))
+        def sentence(): return f"S{next(count)}."
+        def paragraph(): return " ".join(sentence() for _ in range(rng.randrange(1, 4)))
+        old = [paragraph() for _ in range(rng.randrange(1, 5))]
+        new = [p for p in old if rng.random() > 0.25]
+        for _ in range(rng.randrange(4)):
+            at = rng.randrange(len(new) + 1)
+            if at < len(new) and " " in new[at] and rng.random() < 0.5:
+                new[at] = new[at].replace(" ", "\n\n", 1)
+            elif at + 1 < len(new) and rng.random() < 0.5:
+                new[at:at + 2] = [new[at] + " " + new[at + 1]]
+            else:
+                new.insert(at, paragraph())
+        old, new = ("\n\n".join(t) + rng.choice(["", "\n"]) for t in (old, new))
+        blocks = DiffService.generate_diff(old, new)
+        test_both_sides_come_back_exactly(old, new)
+        changed = [i for i, b in enumerate(blocks) if b["type"] != "unchanged"]
+        for chosen in [{i} for i in changed] + [{i for i in changed if rng.random() < 0.5} for _ in range(4)]:
+            mixed = undo(blocks, chosen)
+            assert not words_glued(old, new, mixed), (old, new, mixed)
+            kept = set(old.split()) & set(new.split())
+            assert kept <= set(mixed.split()), (old, new, mixed)
+            assert all(mixed.split().count(w) == 1 for w in kept), (old, new, mixed)
+
+
+@pytest.mark.parametrize("old,new", [
+    ("Mara ran home. Nobody came to look.", "Mara ran home.\n\nNobody came to look."),
+    ("Mara ran home.\n\nNobody came to look.", "Mara ran home. Nobody came to look."), ("A. B.", "A.\n\nB."),
+])
+def test_a_split_or_join_is_one_change(old, new):
+    assert sum(b["type"] != "unchanged" for b in DiffService.generate_diff(old, new)) == 1
+
+
+def test_paragraphs_added_at_the_end_come_off_one_by_one():
+    blocks = DiffService.generate_diff("A one.", "A one.\n\nB two.\n\nC three.")
+    assert undo(blocks, {1}) == "A one.\n\nC three."
+    assert undo(blocks, {2}) == "A one.\n\nB two."
+
+
 def test_undoing_one_change_leaves_the_rest():
     new = STORY.replace("She fell!", "She slipped.").replace("Nobody came.", "Somebody came.")
     blocks = DiffService.generate_diff(STORY, new)

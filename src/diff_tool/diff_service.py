@@ -167,25 +167,101 @@ class DiffService:
         carry = ['', '']  # a paragraph break that belongs with the paragraph added or removed after it
         for at, (i, j) in enumerate(pairs):
             (old_body, old_gap), (new_body, new_gap) = old[i] if i is not None else ('', ''), new[j] if j is not None else ('', '')
+            before_solo = at + 1 < len(pairs) and None in pairs[at + 1]
             if i is None or j is None:
-                rows.append([[carry[0] + old_body + old_gap, carry[1] + new_body + new_gap]])
-                carry = ['', '']
+                row = [[carry[0] + old_body, carry[1] + new_body]]
+                if carry != ['', ''] and before_solo:
+                    carry = [old_gap, new_gap]
+                else:
+                    row[0] = [row[0][0] + old_gap, row[0][1] + new_gap]
+                    carry = ['', '']
+                rows.append(row)
                 continue
             row = DiffService._sentence_hunks(old_body, new_body)
-            if carry != ['', '']:
-                row.insert(0, carry)
-                carry = ['', '']
             if old_gap == new_gap:
                 if row and row[-1][0] == row[-1][1]:
                     row[-1] = [row[-1][0] + old_gap, row[-1][1] + new_gap]
                 else:
                     row.append([old_gap, new_gap])
-            elif at + 1 < len(pairs) and None in pairs[at + 1]:
+            elif before_solo:
                 carry = [old_gap, new_gap]
             else:
                 row.append([old_gap, new_gap])
             rows.append([h for h in row if h != ['', '']])
-        return [r for r in rows if r]
+        return DiffService._link([r for r in rows if r])
+
+    @staticmethod
+    def _link(rows: List[List[List[str]]]) -> List[List[List[str]]]:
+        """Join pieces that make no sense undone alone, so any mix of old and new pieces is clean.
+
+        That is a sentence that moved to the paragraph next to it (a split or a join), or two pieces that would
+        run into each other once the ones between them are gone.
+        """
+        blocks = [[number, old, new] for number, row in enumerate(rows) for old, new in row]
+
+        def join(first: int, last: int) -> None:
+            part = blocks[first:last + 1]
+            top, bottom = part[0][0], part[-1][0]
+            blocks[first:last + 1] = [[top, ''.join(p[1] for p in part), ''.join(p[2] for p in part)]]
+            for block in blocks:
+                if top <= block[0] <= bottom:
+                    block[0] = top
+
+        two_sided = {number for number, old, new in blocks if old.strip() and new.strip()}
+
+        def moved() -> List[List]:
+            """[old sentences only, new sentences only] of each block."""
+            sides = [[{t for t in DiffService._split_tokens(text.strip()) if t.strip()} for text in block[1:]]
+                     if block[1] != block[2] else [set(), set()] for block in blocks]
+            return [[old - new, new - old] for old, new in sides]
+
+        lost_and_new, x = moved(), 0
+        while x < len(blocks):
+            last = x
+            for y in range(x + 1, len(blocks)):
+                row_x, row_y = blocks[x][0], blocks[y][0]
+                if row_x < blocks[y - 1][0] < row_y and blocks[y - 1][0] in two_sided:
+                    break
+                if row_x != row_y and not {row_x, row_y} & two_sided:
+                    continue
+                (lost, new), (lost_y, new_y) = lost_and_new[x], lost_and_new[y]
+                if lost & new_y or new & lost_y:
+                    last = y
+            if last > x:
+                join(x, last)
+                two_sided.add(blocks[x][0])
+                lost_and_new = moved()
+            else:
+                x += 1
+
+        def clash(x: int, y: int) -> bool:
+            for left in blocks[x][1:]:
+                for right in blocks[y][1:]:
+                    if not left or not right:
+                        continue
+                    if not left[-1].isspace() and not right[0].isspace():
+                        return True
+                    if blocks[x][0] != blocks[y][0] and '\n' not in (re.search(r'\s*$', left)[0] + re.match(r'\s*', right)[0]):
+                        return True
+            return False
+
+        x = 0
+        while x < len(blocks):
+            y = x + 1
+            while y < len(blocks) and not clash(x, y) and '' in blocks[y][1:]:
+                y += 1
+            if y < len(blocks) and clash(x, y):
+                join(x, max(x + 1, y - 1))
+                x = max(0, x - 1)
+                while x and '' in blocks[x][1:]:
+                    x -= 1
+            else:
+                x += 1
+
+        linked: Dict[int, List[List[str]]] = {}
+        for number, old, new in blocks:
+            linked.setdefault(number, []).append([old, new])
+        return list(linked.values())
 
     @staticmethod
     def generate_diff(original: str, modified: str) -> List[Dict]:

@@ -37,7 +37,7 @@ Paragraphs are matched first, then sentences inside each pair, so a rewritten pa
 ## Reconstruct behavior
 
 - `DiffService.reconstruct_from_blocks(blocks, side="original" | "modified")` returns a single string.
-- When every block has `original_text` / `modified_text`, those are joined as they are, so the result is exact. To undo a change, set that block's `modified_text` to its `original_text`. Any mix gives clean paragraphs.
+- When every block has `original_text` / `modified_text`, those are joined as they are, so the result is exact. To undo a change, set that block's `modified_text` to its `original_text`. Any mix gives clean paragraphs: pieces that make no sense alone, such as a sentence moved into its own paragraph, come as one block, so one block can span several paragraphs.
 - Blocks without them (older consumers) fall back to joining sentences with `"\n\n"`, which loses paragraphs.
 
 ## Optional HTTP API (no files)
