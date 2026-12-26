@@ -1,6 +1,6 @@
 Metadata-Version: 2.4
 Name: diff-tool
-Version: 0.1.1
+Version: 0.2.0
 Summary: Sentence-level diff algorithm and block reconstruction; consumable as a library or with the standalone FastAPI + Vue app.
 Requires-Python: >=3.10
 Description-Content-Type: text/markdown
@@ -52,7 +52,7 @@ A simple FastAPI + Vue.js application for comparing text files with sentence-lev
    - `←` Copy from Modified → Original
    - `→` Copy from Original → Modified
 4. Click "Undo" to revert the last change
-5. Click "Save Changes" to write changes to disk
+5. Click "Save Changes" to persist on the server and **download** the updated modified file (your browser cannot write back to the original path you picked; replace your local file from the download if needed)
 6. Click "Cancel" to close the session without saving
 
 ## Backup Location
