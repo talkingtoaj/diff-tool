@@ -23,6 +23,9 @@ class DiffBlock(BaseModel):
     original_start: int
     modified_start: int
     word_diffs: Optional[List] = None
+    original_text: Optional[str] = None
+    modified_text: Optional[str] = None
+    row: Optional[int] = None
 
 
 class FromTextRequest(BaseModel):

@@ -330,18 +330,33 @@ createApp({
                 
                 originalBlocks.push({
                     ...block,
+                    exact: { text: block.original_text, sentences: [...origSentences] },
                     sentences: paddedOriginal,
                     isBlank: origSentences.length === 0
                 });
                 
                 modifiedBlocks.push({
                     ...block,
+                    exact: { text: block.modified_text, sentences: [...modSentences] },
                     sentences: paddedModified,
                     isBlank: modSentences.length === 0
                 });
             });
             
             return { originalBlocks, modifiedBlocks };
+        },
+        // The block's text with its own spaces and line breaks, plus any edits made on this page.
+        exactText({ exact, sentences }) {
+            if (!exact || typeof exact.text !== 'string') return undefined;
+            let text = '';
+            let at = 0;
+            exact.sentences.forEach((sentence, i) => {
+                const found = exact.text.indexOf(sentence, at);
+                text += exact.text.slice(at, found) + (sentences[i] ?? '');
+                at = found + sentence.length;
+            });
+            const added = sentences.slice(exact.sentences.length).filter(s => s !== '').join('\n\n');
+            return text + added + exact.text.slice(at);
         },
         saveStateToUndo() {
             this.undo_stack.push({
@@ -377,6 +392,7 @@ createApp({
             }
             this.originalBlocks[index] = {
                 ...this.originalBlocks[index],
+                exact: { text: this.exactText(this.modifiedBlocks[index]), sentences: [...sourceSentences] },
                 sentences: paddedSource,
                 type: 'copied',
                 isBlank: sourceSentences.length === 0
@@ -394,6 +410,7 @@ createApp({
             }
             this.modifiedBlocks[index] = {
                 ...this.modifiedBlocks[index],
+                exact: { text: this.exactText(this.originalBlocks[index]), sentences: [...sourceSentences] },
                 sentences: paddedSource,
                 type: 'copied',
                 isBlank: sourceSentences.length === 0
@@ -456,6 +473,8 @@ createApp({
                     type: block.type,
                     original_sentences: this.originalBlocks[index].sentences.filter(s => s !== ''),
                     modified_sentences: this.modifiedBlocks[index].sentences.filter(s => s !== ''),
+                    original_text: this.exactText(this.originalBlocks[index]),
+                    modified_text: this.exactText(this.modifiedBlocks[index]),
                     original_start: index,
                     modified_start: index
                 }));

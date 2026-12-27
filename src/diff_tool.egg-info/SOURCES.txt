@@ -11,4 +11,6 @@ tests/test_api.py
 tests/test_backend.py
 tests/test_diff_rendering.py
 tests/test_e2e.py
+tests/test_exact_text.py
 tests/test_scroll_sync.py
+tests/test_viewer.py
