@@ -149,3 +149,13 @@ def test_paragraphs_sit_close_together(viewer):
     assert rows.first.bounding_box()["height"] < 34
     viewer.locator(".diff-tool-viewer__row").filter(has_text="One more.").get_by_role("button", name="Put the old text back").click()
     assert text(viewer) == NEW.replace("One more. <b>Bold</b>\n\n", "")
+
+
+@pytest.mark.parametrize("old, new", [("Rose red\nSky blue\n", "Rose red\n\nSky blue\n"), ("One.\n\nTwo.\n", "One.\n\n\n\nTwo.\n")])
+def test_a_change_of_only_blank_lines_can_be_seen(viewer, old, new):
+    viewer.evaluate("""blocks => { viewer.unmount();
+        DiffTool.mount(document.getElementById('v'), { blocks, getStateRef: state, onSave() {}, onCancel() {} }) }""", DiffService.generate_diff(old, new))
+    changed = viewer.locator(".diff-tool-viewer__row.is-changed")
+    assert changed.first.bounding_box()["height"] > 45
+    changed.first.locator(".diff-tool-viewer__arrow").click()
+    assert text(viewer) == old

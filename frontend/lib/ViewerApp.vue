@@ -139,8 +139,13 @@ export default {
             row.putBack = row.putBack && putBack;
           }
         });
-        trimEnd(row.old);
-        trimEnd(row.new);
+        // When blank space is all that changed, it has to stay in sight.
+        const was = ats.map((at) => this.blocks[at].old).join('');
+        const other = ats.map((at) => (this.now[at] === this.blocks[at].old ? this.blocks[at].new : this.now[at])).join('');
+        if (was === other || was.trimEnd() !== other.trimEnd()) {
+          trimEnd(row.old);
+          trimEnd(row.new);
+        }
         return row;
       });
     },
