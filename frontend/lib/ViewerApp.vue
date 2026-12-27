@@ -43,7 +43,7 @@
 
 <script>
 import { h, markRaw } from 'vue';
-import { runs, tokens, wordChanges } from './text.js';
+import { runs, tokens, trimEnd, wordChanges } from './text.js';
 
 const DiffRun = markRaw({
   props: { run: Object, marks: Object },
@@ -139,6 +139,8 @@ export default {
             row.putBack = row.putBack && putBack;
           }
         });
+        trimEnd(row.old);
+        trimEnd(row.new);
         return row;
       });
     },

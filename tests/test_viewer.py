@@ -141,3 +141,11 @@ def test_blocks_without_exact_text_still_open(page):
     page.evaluate("""() => { window.state = {}; DiffTool.mount(document.getElementById('v'), { getStateRef: state, onSave() {}, onCancel() {},
         blocks: [{ type: 'changed', original_sentences: ['A.'], modified_sentences: ['B.'], original_start: 0, modified_start: 0 }] }) }""")
     assert page.evaluate("state.getBlocks()[0].modified_sentences") == ["B."]
+
+
+def test_paragraphs_sit_close_together(viewer):
+    """The blank line after a paragraph is kept in the text but takes no room on screen."""
+    rows = viewer.locator(".diff-tool-viewer__row").filter(has_text="Quiet paragraph 0.")
+    assert rows.first.bounding_box()["height"] < 34
+    viewer.locator(".diff-tool-viewer__row").filter(has_text="One more.").get_by_role("button", name="Put the old text back").click()
+    assert text(viewer) == NEW.replace("One more. <b>Bold</b>\n\n", "")

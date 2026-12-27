@@ -78,3 +78,12 @@ export function runs(list, open = null) {
   }
   return { runs: out, open };
 }
+
+/** Drop the blank lines that end a paragraph, from what is shown only: the rows already stand apart. */
+export function trimEnd(pieces) {
+  for (const run of pieces.flatMap((piece) => piece.runs).reverse()) {
+    if (run.note) return;
+    run.text = run.text.trimEnd();
+    if (run.text) return;
+  }
+}
